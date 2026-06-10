@@ -7,8 +7,20 @@
     <color name="colorPrimary">#6200ee</color>
     <color name="colorPrimaryDark">#3700b3</color>
     <color name="color_blue">#638dc2</color>
+    <color name="home_select">#2E7D32</color>
+    <color name="color_red_star">#D32F2F</color>
     <color name="line_gray_ed">#ededed</color>
     <color name="secondary_text_default_material_light">#8a000000</color>
+    <color name="brand_primary">#0F766E</color>
+    <color name="brand_primary_dark">#0A4F4A</color>
+    <color name="brand_accent">#D95C63</color>
+    <color name="brand_warm">#F2C66D</color>
+    <color name="surface_main">#F6FAF8</color>
+    <color name="text_primary">#16322D</color>
+    <color name="text_secondary">#58706B</color>
+    <color name="text_muted">#7A8F8A</color>
+    <color name="text_hint">#91A39F</color>
+    <color name="button_on_primary">#F9FFFD</color>
     <color name="transparent">#00000000</color>
     <color name="white">#ffffff</color>
 </resources>

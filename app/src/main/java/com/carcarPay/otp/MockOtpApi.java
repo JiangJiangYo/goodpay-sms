@@ -14,21 +14,21 @@ public class MockOtpApi {
 
     public void uploadDeviceStatus(DeviceStatusPayload payload, Callback<DeviceStatusResult> callback) {
         handler.postDelayed(() -> {
-            if (payload.channelCode == null || payload.channelCode.isEmpty()) {
+            if (payload.phone == null || payload.phone.isEmpty()) {
                 callback.onError("missing channel code");
                 return;
             }
-            callback.onSuccess(new DeviceStatusResult(payload.channelCode, payload.battery));
+            callback.onSuccess(new DeviceStatusResult(payload.phone, payload.phone, payload.battery));
         }, 700L);
     }
 
     public void uploadSmsLog(SmsPayload payload, Callback<SmsResult> callback) {
         handler.postDelayed(() -> {
-            if (payload.deviceId == null || payload.deviceId.isEmpty()) {
-                callback.onError("missing deviceId");
+            if (payload.phone == null || payload.phone.isEmpty()) {
+                callback.onError("missing phone");
                 return;
             }
-            callback.onSuccess(new SmsResult(payload.deviceId, payload.content));
+            callback.onSuccess(new SmsResult(payload.phone, payload.message));
         }, 700L);
     }
 }
