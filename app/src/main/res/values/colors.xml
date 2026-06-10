@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="black">#000000</color>
+    <color name="black3">#333333</color>
+    <color name="campus_city_color">#989ead</color>
+    <color name="dark_gray_text_color">#555e74</color>
+    <color name="colorPrimary">#6200ee</color>
+    <color name="colorPrimaryDark">#3700b3</color>
+    <color name="color_blue">#638dc2</color>
+    <color name="line_gray_ed">#ededed</color>
+    <color name="secondary_text_default_material_light">#8a000000</color>
+    <color name="transparent">#00000000</color>
+    <color name="white">#ffffff</color>
 </resources>

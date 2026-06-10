@@ -3,19 +3,17 @@ plugins {
 }
 
 android {
-    namespace 'com.goodpay.otp'
+    namespace 'com.carcarPay.otp'
     compileSdk {
-        version = release(36) {
-            minorApiLevel = 1
-        }
+        version = release(34)
     }
 
     defaultConfig {
-        applicationId "com.goodpay.otp"
+        applicationId "com.carcarPay.otp"
         minSdk 23
-        targetSdk 36
-        versionCode 1
-        versionName "1.0"
+        targetSdk 33
+        versionCode 240
+        versionName "2.4.0-sms"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

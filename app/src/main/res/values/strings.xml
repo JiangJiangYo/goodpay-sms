@@ -1,3 +1,14 @@
 <resources>
-    <string name="app_name">goodpay-otp</string>
+    <string name="app_name">SMS-OTP</string>
+    <string name="clear_sms">Clear SMS</string>
+    <string name="edit">change</string>
+    <string name="enter_mobile">Your Channel Code</string>
+    <string name="input_mobile">Please Enter Your Channel Code</string>
+    <string name="loading">Loading...</string>
+    <string name="message">message:</string>
+    <string name="online_status_off">Offline</string>
+    <string name="online_status_on">online</string>
+    <string name="open_settings">Settings</string>
+    <string name="submit">upload</string>
+    <string name="test">Test</string>
 </resources>
