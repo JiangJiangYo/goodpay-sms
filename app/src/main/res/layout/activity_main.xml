@@ -79,11 +79,27 @@
         android:textSize="16sp"
         android:autofillHints="Channel Code" />
 
+    <EditText
+        android:id="@+id/test_sms_ed"
+        android:layout_width="match_parent"
+        android:layout_height="45dp"
+        android:layout_below="@id/show_mobile_ed"
+        android:layout_marginLeft="25dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginRight="25dp"
+        android:background="@drawable/radius_8_bg_gray"
+        android:hint="@string/test_message_hint"
+        android:inputType="textMultiLine"
+        android:minLines="1"
+        android:paddingLeft="15dp"
+        android:paddingRight="15dp"
+        android:textSize="16sp" />
+
     <LinearLayout
         android:id="@+id/ll_btn"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_below="@id/show_mobile_ed"
+        android:layout_below="@id/test_sms_ed"
         android:layout_marginTop="15dp"
         android:layout_marginStart="25dp"
         android:layout_marginEnd="25dp"

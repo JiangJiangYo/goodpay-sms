@@ -9,6 +9,7 @@
     <string name="online_status_off">Offline</string>
     <string name="online_status_on">online</string>
     <string name="open_settings">Settings</string>
+    <string name="test_message_hint">Test SMS message</string>
     <string name="submit">upload</string>
     <string name="test">Test</string>
 </resources>
